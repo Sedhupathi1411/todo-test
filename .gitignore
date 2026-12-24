@@ -1,0 +1,9 @@
+.dev.vars*
+.env*
+!.env.example
+!.dev.vars.example
+node_modules/
+target/
+.venv/
+__pycache__/
+.wrangler/
