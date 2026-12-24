@@ -5,7 +5,7 @@
 - `tasks/`: one file per task.
 
 ## Privacy
-Free models: no-training only
+Free models: any
 
 Change this to `Free models: any` if the project is, or will be, open source. Those models may train on everything they read here. Only the owner changes this line.
 
