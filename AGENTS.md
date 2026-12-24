@@ -10,10 +10,10 @@ Free models: any
 Change this to `Free models: any` if the project is, or will be, open source. Those models may train on everything they read here. Only the owner changes this line.
 
 ## Commands
-The lead fills this in once the project has code.
-- Install:
-- Run locally:
-- Test:
+- Install: `pnpm install --frozen-lockfile`
+- Run locally: `pnpm dev`
+- Typecheck: `pnpm typecheck`
+- Test: `pnpm typecheck` and `heavy pnpm test`
 
 ## Rules
 - One task, one branch, one PR. Never commit to `main`.
