@@ -1,0 +1,69 @@
+name: Deploy
+# Every merge to main goes to production, once the owner sets the repository
+# variable DEPLOY_ENABLED = true. Set PRODUCTION_URL too, so the site is checked.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: ci
+    if: vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+      NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-node
+      - name: Build
+        if: hashFiles('pnpm-lock.yaml', 'package-lock.json') != ''
+        run: npm run build --if-present
+      - name: Deploy
+        id: deploy
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4.177.0"
+          command: deploy
+      - name: Check the site
+        id: check
+        run: |
+          if [ -z "$PRODUCTION_URL" ]; then echo "::warning::PRODUCTION_URL isn't set, so the site wasn't checked."; exit 0; fi
+          sleep 10
+          curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors --max-time 20 -o /dev/null "$PRODUCTION_URL"
+      - name: Roll back
+        id: rollback
+        if: failure() && steps.deploy.outcome == 'success' && steps.check.outcome == 'failure'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
+        run: npx --yes wrangler@4.177.0 rollback --yes --message "Site check failed"
+      - name: Tell the owner
+        if: always() && env.NTFY_TOPIC != ''
+        env:
+          RESULT: ${{ job.status }}
+          ROLLBACK: ${{ steps.rollback.outcome }}
+          REPO: ${{ github.event.repository.name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          at="$(TZ=Asia/Kolkata date '+%-d %b, %-I:%M %p IST')"
+          if [ "$RESULT" = success ]; then title="Deployed: $REPO"; text="The new version is live."; priority=3
+          elif [ "$ROLLBACK" = success ]; then title="Deploy failed: $REPO"; text="The site check failed, so it was rolled back."; priority=4
+          else title="Deploy failed: $REPO"; text="It was not rolled back. Please check."; priority=5; fi
+          jq -n --arg topic "$NTFY_TOPIC" --arg title "$title" --arg message "$text"$'\n'"$at" --arg click "$RUN_URL" --argjson priority "$priority" \
+            '{$topic, $title, $message, $click, $priority}' | curl -fsS --max-time 20 -H 'Content-Type: application/json' -d @- https://ntfy.sh >/dev/null

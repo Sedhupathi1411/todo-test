@@ -1,0 +1,32 @@
+name: Preview
+# Gives each PR its own test site. Turn on with the repository variable PREVIEW_ENABLED = true.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  deployments: write
+
+concurrency:
+  group: preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    if: vars.PREVIEW_ENABLED == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: preview
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-node
+      - name: Build
+        if: hashFiles('pnpm-lock.yaml', 'package-lock.json') != ''
+        run: npm run build --if-present
+      - uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_PREVIEW_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_PREVIEW_ACCOUNT_ID }}
+          wranglerVersion: "4.177.0"
+          command: preview --name pr-${{ github.event.pull_request.number }}
+          gitHubToken: ${{ github.token }}
